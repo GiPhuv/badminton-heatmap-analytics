@@ -4,6 +4,8 @@
   "datasets": [
     {
       "name": "Badminton Player.v4i.coco",
+      "source_url": "https://universe.roboflow.com/badminton-movement-and-pose-estimation/badminton-player-myqdd",
+      "license": "CC BY 4.0",
       "format": "COCO Keypoints (17 keypoints + BBox)",
       "used_for": [
         "MobileNet-SSD + Focal Loss (mobilenet_ssd_focal_best.pth)",
@@ -24,6 +26,8 @@
     },
     {
       "name": "badminton-player-foot.v1i.coco-segmentation",
+      "source_url": "https://universe.roboflow.com/phuc-tran-le-hoang/badminton-player-foot",
+      "license": "Platform Dataset License 1.0",
       "format": "COCO Instance Segmentation",
       "used_for": [
         "Foot contact region supervision & evaluation"

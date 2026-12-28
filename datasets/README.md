@@ -10,8 +10,8 @@ Thư mục này lưu trữ **thông số chi tiết (Datasheet)** của toàn b�
 
 | # | Tên bộ dữ liệu | Định dạng nhãn | Quy mô (Train / Val / Test) | Dung lượng gốc | Mô hình sử dụng |
 |---|---|---|---|---|---|
-| 1 | **Badminton Player.v4i.coco** | COCO BBox + **17 Keypoints** (`left-ankle`, `right-ankle`) | **6.975 ảnh** (5.824 / 753 / 398) · 7.993 nhãn | 387.6 MB | `MobileNet-SSD + Focal`, trích crop cho `TinyUNet v2` |
-| 2 | **badminton-player-foot.v1i.coco-segmentation** | COCO Segmentation (`player`, `foot_contact`, `badminton-player-foot`) | **1.597 ảnh** (1.500 / 32 / 65) · 5.550 nhãn | 39.2 MB | Huấn luyện & đánh giá vùng tiếp đất bàn chân |
+| 1 | **Badminton Player.v4i.coco** ([Roboflow](https://universe.roboflow.com/badminton-movement-and-pose-estimation/badminton-player-myqdd)) | COCO BBox + **17 Keypoints** (`left-ankle`, `right-ankle`) | **6.975 ảnh** (5.824 / 753 / 398) · 7.993 nhãn | 387.6 MB | `MobileNet-SSD + Focal`, trích crop cho `TinyUNet v2` |
+| 2 | **badminton-player-foot.v1i.coco-segmentation** ([Roboflow](https://universe.roboflow.com/phuc-tran-le-hoang/badminton-player-foot)) | COCO Segmentation (`player`, `foot_contact`, `badminton-player-foot`) | **1.597 ảnh** (1.500 / 32 / 65) · 5.550 nhãn | 39.2 MB | Huấn luyện & đánh giá vùng tiếp đất bàn chân |
 | 3 | **feet_crops_v2** | Ảnh cắt vùng người chơi + nhãn 2 kênh bàn chân (L/R) | Trích từ tập COCO Keypoints | 7.5 MB | `TinyUNet v2` (`weights/feet_mini_unet_v2.pth`) |
 | 4 | **world_model_tracks** *(có sẵn trong repo)* | CSV tọa độ sân 2D BWF `610 × 670 cm` (30 FPS) | 3 file quỹ đạo thi đấu thực tế | ~0.12 MB | `TinyMLP v2` (`weights/world_model_mlp.pth`) |
 
@@ -20,11 +20,13 @@ Thư mục này lưu trữ **thông số chi tiết (Datasheet)** của toàn b�
 ## 2. Chi tiết từng bộ dữ liệu
 
 ### 2.1. `Badminton Player.v4i.coco` (Phát hiện VĐV & Keypoint bàn chân)
+- **Nguồn tải chính thức (Roboflow Universe — CC BY 4.0):** https://universe.roboflow.com/badminton-movement-and-pose-estimation/badminton-player-myqdd
 - **Mục đích:** Huấn luyện bộ phát hiện người chơi (`MobileNet-SSD + Focal Loss`) và trích xuất nhãn 2 điểm mắt cá chân (`left-ankle`, `right-ankle`) cho mô hình bắt bàn chân `TinyUNet v2`.
 - **Các lớp (8 lớp tư thế cầu lông):** `playing`, `BackHand`, `ForeHand`, `Lift`, `NetShot`, `ReadyPosition`, `Service`, `Smash` (khi huấn luyện phát hiện VĐV được gộp về 1 lớp `player`).
 - **17 Keypoints chuẩn COCO:** `right-shoulder`, `left-shoulder`, `left-hip`, `right-hip`, `left-elbow`, `left-wrist`, `nose`, `right-elbow`, `right-wrist`, `right-knee`, `right-ankle`, `left-knee`, `left-ankle`, `left-eye`, `left-ear`, `right-eye`, `right-ear`.
 
 ### 2.2. `badminton-player-foot.v1i.coco-segmentation` (Phân đoạn vùng tiếp đất)
+- **Nguồn tải chính thức (Roboflow Universe):** https://universe.roboflow.com/phuc-tran-le-hoang/badminton-player-foot
 - **Mục đích:** Cung cấp thêm mặt nạ vùng người chơi (`player`) và điểm chạm sàn (`foot_contact`) để kiểm chứng độ chính xác phép chiếu điểm chân.
 - **Phân chia:** `train`: 1.500 ảnh (5.340 nhãn) · `valid`: 32 ảnh (72 nhãn) · `test`: 65 ảnh (138 nhãn).
 
