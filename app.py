@@ -34,6 +34,7 @@ from player_foot_tracking.config import TrackingConfig
 from player_foot_tracking.core.adapters import MobileNetSSDAdapter
 from player_foot_tracking.core.court_auto_calib import (
     CourtSceneVerifier,
+    DynamicCourtHomographyTracker,
     auto_calibrate_video_homography,
 )
 from player_foot_tracking.core.feet_estimator import FeetEstimator
@@ -41,6 +42,7 @@ from player_foot_tracking.core.single_half_tracker import (
     HALF_COURT_H_CM,
     HALF_COURT_W_CM,
     SingleHalfCourtTracker,
+    refine_full_history,
 )
 from player_foot_tracking.run_mobilenet_tracker import (
     HybridMobileNetFeetAdapter,
@@ -606,6 +608,9 @@ class BadmintonHeatmapApp(tk.Tk):
         self.last_is_court: bool = True
         self.last_fps_ema: float = 0.0
         self.last_heatmap_vis: np.ndarray = self.base_court.copy()
+        self._live_smooth_bbox: Optional[np.ndarray] = None
+        self._live_bbox_miss: int = 0
+        self._live_trail_img: List[Tuple[int, int, str]] = []
 
         self._video_photo: Optional[ImageTk.PhotoImage] = None
         self._heatmap_photo: Optional[ImageTk.PhotoImage] = None
@@ -831,7 +836,7 @@ class BadmintonHeatmapApp(tk.Tk):
     # ------------------------------------------------------------------
     # TẠO TRACKER & QUẢN LÝ HỦY CALLBACK
     # ------------------------------------------------------------------
-    def _create_tracker(self, H: np.ndarray) -> Optional[SingleHalfCourtTracker]:
+    def _create_tracker(self, H: np.ndarray, enable_airborne_gate: bool = True) -> Optional[SingleHalfCourtTracker]:
         if self.hybrid_adapter is None:
             return None
         wm = None
@@ -849,7 +854,7 @@ class BadmintonHeatmapApp(tk.Tk):
             H_img_to_2d_cm=H,
             world_model=wm,
             roi_y_top_cm=-15.0,
-            enable_airborne_gate=True,
+            enable_airborne_gate=enable_airborne_gate,
         )
 
     def _cancel_calib_job(self) -> None:
@@ -1037,6 +1042,9 @@ class BadmintonHeatmapApp(tk.Tk):
         self.last_feet_pair = None
         self.last_is_court = True
         self.last_heatmap_vis = self.base_court.copy()
+        self._live_smooth_bbox = None
+        self._live_bbox_miss = 0
+        self._live_trail_img.clear()
         self._update_stat_labels()
 
     def _on_clear_heatmap(self) -> None:
@@ -1138,7 +1146,14 @@ class BadmintonHeatmapApp(tk.Tk):
         return rec, feet_pair, True
 
     def _draw_overlay(
-        self, vis: np.ndarray, rec: Optional[Dict[str, Any]], feet_pair: Any, is_court: bool = True
+        self,
+        vis: np.ndarray,
+        rec: Optional[Dict[str, Any]],
+        feet_pair: Any,
+        is_court: bool = True,
+        override_bbox: Optional[Tuple[float, float, float, float]] = None,
+        wireframe_override: Optional[List[Tuple[Tuple[int, int], Tuple[int, int]]]] = None,
+        trail_img: Optional[List[Tuple[int, int, str]]] = None,
     ) -> np.ndarray:
         if not is_court:
             cv2.rectangle(vis, (16, 16), (430, 58), (24, 18, 60), -1)
@@ -1148,8 +1163,17 @@ class BadmintonHeatmapApp(tk.Tk):
             )
             return vis
 
-        for p1, p2 in self.wireframe_px:
+        wf = wireframe_override if wireframe_override is not None else self.wireframe_px
+        for p1, p2 in wf:
             cv2.line(vis, p1, p2, (200, 178, 56), 2, cv2.LINE_AA)
+
+        # Vẽ vệt quỹ đạo bàn chân trên video (giống run_demo.py)
+        if trail_img and len(trail_img) >= 2:
+            for k in range(1, len(trail_img)):
+                px0, py0, _ = trail_img[k - 1]
+                px1, py1, m1 = trail_img[k]
+                tcol = (248, 189, 56) if m1 == "wm" else ((255, 0, 255) if m1 == "jump" else (0, 215, 255))
+                cv2.line(vis, (px0, py0), (px1, py1), tcol, 2, cv2.LINE_AA)
 
         if rec is None:
             return vis
@@ -1157,17 +1181,17 @@ class BadmintonHeatmapApp(tk.Tk):
         is_jump = bool(rec.get("is_jumping"))
         is_wm = bool(rec.get("is_predicted_by_world_model"))
         if is_wm:
-            color = (248, 189, 56)  # CYAN khớp thẻ trạng thái
+            color = (248, 189, 56)  # CYAN
             src_txt = "FLOW TRACK" if rec.get("source") == "world_model_visual" else "WORLD MODEL"
             label = src_txt
         elif is_jump:
-            color = (11, 158, 245)  # AMBER
+            color = (255, 0, 255)   # TÍM (Magenta) khớp run_demo.py
             label = "AIRBORNE"
         else:
             color = (129, 185, 16)  # GREEN
             label = f"player {rec.get('score', 0.0):.2f}"
 
-        bbox = rec.get("bbox")
+        bbox = override_bbox if override_bbox is not None else rec.get("bbox")
         if bbox is not None and all(np.isfinite(bbox)):
             x1, y1, x2, y2 = [int(round(v)) for v in bbox]
             cv2.rectangle(vis, (x1, y1), (x2, y2), color, 3)
@@ -1178,11 +1202,19 @@ class BadmintonHeatmapApp(tk.Tk):
                 if pt is not None and all(np.isfinite(pt[:2])):
                     cv2.circle(vis, (int(round(pt[0])), int(round(pt[1]))), 5, (255, 220, 40), -1)
 
-        fpt = rec.get("foot_img")
-        if fpt is not None and all(np.isfinite(fpt)):
-            fx, fy = int(round(fpt[0])), int(round(fpt[1]))
-            cv2.circle(vis, (fx, fy), 7, (0, 0, 255), -1)
-            cv2.circle(vis, (fx, fy), 9, (255, 255, 255), 2)
+        # Vẽ chấm chân từ tọa độ court_xy ĐÃ LỌC (chiếu ngược qua H_inv, giống run_demo.py)
+        # Chỉ fallback về foot_img thô nếu chưa có điểm chiếu nào.
+        dot_pt: Optional[Tuple[int, int]] = None
+        if trail_img:
+            dot_pt = (trail_img[-1][0], trail_img[-1][1])
+        else:
+            fpt = rec.get("foot_img")
+            if fpt is not None and all(np.isfinite(fpt)):
+                dot_pt = (int(round(fpt[0])), int(round(fpt[1])))
+        if dot_pt is not None:
+            dot_c = (248, 189, 56) if is_wm else ((255, 0, 255) if is_jump else (0, 0, 255))
+            cv2.circle(vis, dot_pt, 7, dot_c, -1)
+            cv2.circle(vis, dot_pt, 9, (255, 255, 255), 2)
         return vis
 
     def _render_heatmap_from(self, hm: Dict[str, Any], mode: str) -> np.ndarray:
@@ -1257,7 +1289,7 @@ class BadmintonHeatmapApp(tk.Tk):
             py = int(np.clip(oy + (ym / HALF_COURT_H_CM) * ch, oy, oy + ch))
             cv2.circle(canvas, (px, py), 8, (255, 255, 255), -1)
             if hm["last_status"] == "AIRBORNE":
-                dot_c = (11, 158, 245)
+                dot_c = (255, 0, 255)  # Tím (Magenta) khớp run_demo.py
             elif hm["last_status"] == "WORLD MODEL":
                 dot_c = (248, 189, 56)
             else:
@@ -1269,7 +1301,19 @@ class BadmintonHeatmapApp(tk.Tk):
     def _refresh_current_views(self) -> None:
         if self.current_frame is None:
             return
-        vis = self._draw_overlay(self.current_frame.copy(), self.last_rec, self.last_feet_pair, self.last_is_court)
+        draw_box = (
+            tuple(float(v) for v in self._live_smooth_bbox)
+            if (self._live_smooth_bbox is not None and self._live_bbox_miss <= 3)
+            else None
+        )
+        vis = self._draw_overlay(
+            self.current_frame.copy(),
+            self.last_rec,
+            self.last_feet_pair,
+            self.last_is_court,
+            override_bbox=draw_box,
+            trail_img=self._live_trail_img,
+        )
         heat = self._render_heatmap_from(self.hm, self.heatmap_mode.get())
         self.last_heatmap_vis = heat
         self._render_views(vis, heat)
@@ -1290,7 +1334,52 @@ class BadmintonHeatmapApp(tk.Tk):
         self.last_feet_pair = feet_pair
         self.last_is_court = is_court
 
-        vis = self._draw_overlay(frame.copy(), rec, feet_pair, is_court)
+        # Làm mượt bbox & vệt quỹ đạo bàn chân ngay khi phát live (giống run_demo.py)
+        if not is_court:
+            self._live_smooth_bbox = None
+            self._live_bbox_miss = 99
+            self._live_trail_img.clear()
+        else:
+            if rec is not None and rec.get("bbox") is not None and all(np.isfinite(rec["bbox"])):
+                cur_b = np.asarray(rec["bbox"], dtype=np.float64)
+                if self._live_smooth_bbox is None or self._live_bbox_miss > 4:
+                    self._live_smooth_bbox = cur_b
+                else:
+                    disp = float(np.max(np.abs(cur_b - self._live_smooth_bbox)))
+                    alpha = 0.25 if disp < 6.0 else (0.85 if disp > 20.0 else 0.25 + (disp - 6.0) / 14.0 * 0.60)
+                    self._live_smooth_bbox = alpha * cur_b + (1.0 - alpha) * self._live_smooth_bbox
+                self._live_bbox_miss = 0
+            else:
+                self._live_bbox_miss += 1
+
+            if rec is not None and rec.get("court_xy") is not None and self.H_inv is not None:
+                cxy = rec["court_xy"]
+                if all(np.isfinite(cxy)):
+                    p_img = cv2.perspectiveTransform(
+                        np.array([[[float(cxy[0]), float(cxy[1])]]], dtype=np.float64), self.H_inv
+                    )[0, 0]
+                    if np.all(np.isfinite(p_img)):
+                        mode = (
+                            "wm" if rec.get("is_predicted_by_world_model")
+                            else ("jump" if rec.get("is_jumping") else "det")
+                        )
+                        self._live_trail_img.append((int(round(p_img[0])), int(round(p_img[1])), mode))
+                        if len(self._live_trail_img) > 40:
+                            self._live_trail_img.pop(0)
+
+        draw_box = (
+            tuple(float(v) for v in self._live_smooth_bbox)
+            if (self._live_smooth_bbox is not None and self._live_bbox_miss <= 3)
+            else None
+        )
+        vis = self._draw_overlay(
+            frame.copy(),
+            rec,
+            feet_pair,
+            is_court,
+            override_bbox=draw_box,
+            trail_img=self._live_trail_img,
+        )
         heat = self._render_heatmap_from(self.hm, self.heatmap_mode.get())
         self.last_heatmap_vis = heat
         self._render_views(vis, heat)
@@ -1315,7 +1404,7 @@ class BadmintonHeatmapApp(tk.Tk):
         self.val_speed.config(text=f"{self.hm['last_speed_ms']:.2f} m/s")
         color_map = {
             "ON GROUND": GREEN,
-            "AIRBORNE": AMBER,
+            "AIRBORNE": "#d946ef",
             "WORLD MODEL": CYAN,
             "NO COURT": RED,
             "NO TARGET": TEXT_MUTED,
@@ -1376,46 +1465,187 @@ class BadmintonHeatmapApp(tk.Tk):
             messagebox.showerror("Lỗi codec", "Không thể khởi tạo file MP4 đầu ra.")
             return
 
-        # Dùng tracker & buffer riêng biệt để không phá phiên xem hiện tại
-        exp_tracker = self._create_tracker(self.H)
+        # 2-PASS chuẩn run_demo.py:
+        #   Pass 1: enable_airborne_gate=False (+ DynamicCourtHomographyTracker nếu không click tay)
+        #   Refine: refine_full_history() -> Parabolic Airborne Gate + Occlusion Bridge + Savitzky-Golay
+        #   Pass 2: smooth_bbox + điểm tím (255, 0, 255) + heatmap mượt
+        use_dynamic = self.lbl_calib_badge.cget("text") != "CLICK TAY"
+        dyn_court = DynamicCourtHomographyTracker() if use_dynamic else None
+        exp_tracker = self._create_tracker(self.H, enable_airborne_gate=False)
         exp_hm = make_heatmap_state()
         mode = self.heatmap_mode.get()
 
         prog = tk.Toplevel(self)
-        prog.title("Đang xuất video 720p...")
+        prog.title("Đang xuất video 720p (2-Pass)...")
         prog.configure(bg=BG_DARK)
-        prog.geometry("380x140")
+        prog.geometry("410x145")
         prog.grab_set()
         prog.protocol("WM_DELETE_WINDOW", lambda: setattr(self, "_export_cancel", True))
 
-        lbl_p = tk.Label(prog, text=f"Đang xuất 720p: 0 / {total} frame", bg=BG_DARK, fg=TEXT_MAIN, font=(FONT_UI, 12, "bold"))
+        lbl_p = tk.Label(prog, text=f"Pass 1/2 Tracking: 0 / {total} frame", bg=BG_DARK, fg=TEXT_MAIN, font=(FONT_UI, 12, "bold"))
         lbl_p.pack(pady=(24, 12))
         AppButton(
             prog, text="Hủy xuất", command=lambda: setattr(self, "_export_cancel", True),
             bg=RED, fg=TEXT_MAIN, relief=tk.FLAT, padx=16, pady=6, font=(FONT_UI, 11, "bold"), cursor="hand2",
         ).pack()
 
+        history: List[Dict[str, Any]] = []
+        feet_per_frame: List[Any] = []
+        wf_per_frame: List[Optional[List[Tuple[Tuple[int, int], Tuple[int, int]]]]] = []
+        H_inv_per_frame: List[Optional[np.ndarray]] = []
         idx = 0
         try:
+            # --- PASS 1: Thu thập tracking thô (chưa bật online gate) ---
             while not self._export_cancel:
                 ok, frame = self._read_720p_frame(cap)
                 if not ok or frame is None:
                     break
-                rec, feet_pair, is_court = self._run_pipeline_step(frame, idx, exp_tracker, exp_hm)
-                vis = self._draw_overlay(frame.copy(), rec, feet_pair, is_court)
+                cur_is_court = True
+                cur_wf = self.wireframe_px
+                cur_H_inv = self.H_inv
+                if dyn_court is not None:
+                    H_dyn, cur_is_court, _ = dyn_court.update(frame)
+                    if cur_is_court and H_dyn is not None and is_valid_homography(H_dyn):
+                        if exp_tracker is not None:
+                            exp_tracker.update_homography(H_dyn, recompute_roi=True)
+                        cur_H_inv = np.linalg.inv(H_dyn)
+                        cur_wf = build_wireframe_px(cur_H_inv)
+                    else:
+                        cur_is_court = False
+                        cur_H_inv = None
+                elif self.scene_verifier is not None:
+                    try:
+                        cur_is_court, _ = self.scene_verifier.is_court_frame(frame)
+                    except Exception:
+                        cur_is_court = True
+
+                if not cur_is_court:
+                    reset_tracker_full(exp_tracker)
+                    history.append({
+                        "frame_idx": idx,
+                        "timestamp": idx / fps,
+                        "bbox": None,
+                        "foot_img": None,
+                        "score": 0.0,
+                        "source": "no_court",
+                        "court_xy_raw": None,
+                        "court_xy": None,
+                        "is_jumping": False,
+                        "is_occluded": False,
+                        "is_predicted_by_world_model": False,
+                        "is_no_court": True,
+                    })
+                    feet_per_frame.append(None)
+                    wf_per_frame.append(None)
+                    H_inv_per_frame.append(None)
+                else:
+                    rec = exp_tracker.process_frame(frame, frame_idx=idx, timestamp=idx / fps)
+                    rec["is_no_court"] = False
+                    history.append(rec)
+                    feet_per_frame.append(
+                        self.hybrid_adapter.last_feet.get(rec["bbox"]) if rec.get("bbox") is not None else None
+                    )
+                    wf_per_frame.append(cur_wf)
+                    H_inv_per_frame.append(cur_H_inv)
+
+                idx += 1
+                if idx % 10 == 0 or idx == total:
+                    lbl_p.config(text=f"Pass 1/2 Tracking: {idx} / {total} frame")
+                    prog.update()
+
+            # --- REFINE: Parabolic Airborne Gate + Occlusion Bridge + Savitzky-Golay ---
+            if not self._export_cancel and history:
+                lbl_p.config(text="Đang lọc Parabolic Airborne Gate & làm mượt...")
+                prog.update()
+                history = refine_full_history(history)
+
+            # --- PASS 2: Render video 1280x720 với smooth_bbox & điểm tím ---
+            cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+            smooth_bbox = None
+            bbox_miss = 0
+            exp_trail_img: List[Tuple[int, int, str]] = []
+            rendered = 0
+            for i, rec in enumerate(history):
+                if self._export_cancel:
+                    break
+                ok, frame = self._read_720p_frame(cap)
+                if not ok or frame is None:
+                    break
+
+                is_court = not bool(rec.get("is_no_court", False))
+                ts = i / fps
+                if not is_court:
+                    smooth_bbox = None
+                    bbox_miss = 99
+                    exp_trail_img.clear()
+                    exp_hm["last_court_xy"] = None
+                    exp_hm["last_court_time"] = None
+                    exp_hm["trail_2d"].clear()
+                    exp_hm["last_speed_ms"] = 0.0
+                    exp_hm["last_status"] = "NO COURT"
+                else:
+                    cxy = rec.get("court_xy")
+                    if cxy is not None and all(np.isfinite(cxy)):
+                        self._update_heatmap_buf(exp_hm, (float(cxy[0]), float(cxy[1])), ts)
+                        if rec.get("is_jumping"):
+                            exp_hm["last_status"] = "AIRBORNE"
+                        elif rec.get("is_predicted_by_world_model"):
+                            exp_hm["last_status"] = "WORLD MODEL"
+                        else:
+                            exp_hm["last_status"] = "ON GROUND"
+                        cur_H_inv = H_inv_per_frame[i] if H_inv_per_frame[i] is not None else self.H_inv
+                        if cur_H_inv is not None:
+                            p_img = cv2.perspectiveTransform(
+                                np.array([[[float(cxy[0]), float(cxy[1])]]], dtype=np.float64), cur_H_inv
+                            )[0, 0]
+                            if np.all(np.isfinite(p_img)):
+                                mode_t = (
+                                    "wm" if rec.get("is_predicted_by_world_model")
+                                    else ("jump" if rec.get("is_jumping") else "det")
+                                )
+                                exp_trail_img.append((int(round(p_img[0])), int(round(p_img[1])), mode_t))
+                                if len(exp_trail_img) > 40:
+                                    exp_trail_img.pop(0)
+                    else:
+                        exp_hm["last_court_xy"] = None
+                        exp_hm["last_court_time"] = None
+                        exp_hm["last_speed_ms"] = 0.0
+                        exp_hm["last_status"] = "NO TARGET"
+
+                # Adaptive bbox smoothing giống render_split_demo.py
+                if rec.get("bbox") is not None and all(np.isfinite(rec["bbox"])):
+                    cur_b = np.asarray(rec["bbox"], dtype=np.float64)
+                    if smooth_bbox is None or bbox_miss > 4:
+                        smooth_bbox = cur_b
+                    else:
+                        disp = float(np.max(np.abs(cur_b - smooth_bbox)))
+                        alpha = 0.25 if disp < 6.0 else (0.85 if disp > 20.0 else 0.25 + (disp - 6.0) / 14.0 * 0.60)
+                        smooth_bbox = alpha * cur_b + (1.0 - alpha) * smooth_bbox
+                    bbox_miss = 0
+                else:
+                    bbox_miss += 1
+
+                draw_box = tuple(float(v) for v in smooth_bbox) if (smooth_bbox is not None and bbox_miss <= 3) else None
+                vis = self._draw_overlay(
+                    frame.copy(),
+                    rec if is_court else None,
+                    feet_per_frame[i],
+                    is_court=is_court,
+                    override_bbox=draw_box,
+                    wireframe_override=wf_per_frame[i],
+                    trail_img=exp_trail_img,
+                )
                 heat = self._render_heatmap_from(exp_hm, mode)
 
                 left_pane = fit_bgr_letterbox(vis, left_w, OUT_720P_H, bg_bgr=(24, 10, 4))
                 right_pane = fit_bgr_letterbox(heat, right_w, OUT_720P_H, bg_bgr=(30, 18, 8))
 
-                # Thanh tiêu đề & thông số live ngay trên nền tối của khung phải
                 mode_lbl = "DENSITY KDE (LOG)" if mode == "density" else "VELOCITY KDE (m/s)"
                 cv2.putText(right_pane, f"BWF 2D HEATMAP | {mode_lbl}", (18, 42), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (255, 240, 210), 2, cv2.LINE_AA)
-                t_sec = idx / fps
                 xm, ym = exp_hm["last_xy_m"]
                 cv2.putText(
                     right_pane,
-                    f"Time: {format_mmss(t_sec)}  |  Dist: {exp_hm['total_dist_m']:.1f} m",
+                    f"Time: {format_mmss(ts)}  |  Dist: {exp_hm['total_dist_m']:.1f} m",
                     (18, OUT_720P_H - 64), cv2.FONT_HERSHEY_SIMPLEX, 0.56, (235, 245, 255), 1, cv2.LINE_AA,
                 )
                 cv2.putText(
@@ -1423,17 +1653,19 @@ class BadmintonHeatmapApp(tk.Tk):
                     f"Speed: {exp_hm['last_speed_ms']:.2f} m/s  |  ({xm:.2f}, {ym:.2f}) m",
                     (18, OUT_720P_H - 36), cv2.FONT_HERSHEY_SIMPLEX, 0.54, (160, 235, 190), 1, cv2.LINE_AA,
                 )
+                state_col = (255, 0, 255) if exp_hm["last_status"] == "AIRBORNE" else (120, 200, 255)
                 cv2.putText(
                     right_pane,
                     f"State: {exp_hm['last_status']}",
-                    (18, OUT_720P_H - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.50, (120, 200, 255), 1, cv2.LINE_AA,
+                    (18, OUT_720P_H - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.50, state_col, 1, cv2.LINE_AA,
                 )
 
                 writer.write(np.hstack([left_pane, right_pane]))
-                idx += 1
-                if idx % 10 == 0 or idx == total:
-                    lbl_p.config(text=f"Đang xuất 720p: {idx} / {total} frame")
+                rendered += 1
+                if rendered % 15 == 0 or rendered == len(history):
+                    lbl_p.config(text=f"Pass 2/2 Xuất 720p: {rendered} / {len(history)} frame")
                     prog.update()
+            idx = rendered
         finally:
             cap.release()
             writer.release()
@@ -1536,6 +1768,9 @@ class BadmintonHeatmapApp(tk.Tk):
             self.last_rec = None
             self.last_feet_pair = None
             self.last_is_court = True
+            self._live_smooth_bbox = None
+            self._live_bbox_miss = 0
+            self._live_trail_img.clear()
             self._update_stat_labels()
             self._refresh_current_views()
             self._update_time_label()
