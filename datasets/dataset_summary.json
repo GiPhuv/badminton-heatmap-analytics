@@ -1,0 +1,66 @@
+{
+  "project": "badminton-heatmap-analytics",
+  "training_policy": "100% Train From Scratch (weights=None, no YOLO / MediaPipe / OpenPose)",
+  "datasets": [
+    {
+      "name": "Badminton Player.v4i.coco",
+      "format": "COCO Keypoints (17 keypoints + BBox)",
+      "used_for": [
+        "MobileNet-SSD + Focal Loss (mobilenet_ssd_focal_best.pth)",
+        "Extract left-ankle & right-ankle crops for TinyUNet v2"
+      ],
+      "splits": {
+        "train": { "images": 5824, "annotations": 6646 },
+        "valid": { "images": 753, "annotations": 886 },
+        "test": { "images": 398, "annotations": 461 }
+      },
+      "total_images": 6975,
+      "total_annotations": 7993,
+      "classes": ["playing", "BackHand", "ForeHand", "Lift", "NetShot", "ReadyPosition", "Service", "Smash"],
+      "key_foot_keypoints": ["left-ankle", "right-ankle"],
+      "raw_size_mb": 387.6,
+      "stored_in_git": false,
+      "note": "Raw images excluded from Git due to repository size limits; download from Roboflow/Drive and place under datasets/raw/ to re-train."
+    },
+    {
+      "name": "badminton-player-foot.v1i.coco-segmentation",
+      "format": "COCO Instance Segmentation",
+      "used_for": [
+        "Foot contact region supervision & evaluation"
+      ],
+      "splits": {
+        "train": { "images": 1500, "annotations": 5340 },
+        "valid": { "images": 32, "annotations": 72 },
+        "test": { "images": 65, "annotations": 138 }
+      },
+      "total_images": 1597,
+      "total_annotations": 5550,
+      "classes": ["badminton-player-foot", "foot_contact", "player"],
+      "raw_size_mb": 39.2,
+      "stored_in_git": false
+    },
+    {
+      "name": "feet_crops_v2",
+      "format": "Cropped player patches + 2-channel foot keypoint targets",
+      "used_for": [
+        "TinyUNet v2 Foot Estimator (feet_mini_unet_v2.pth, 3.10 MB)"
+      ],
+      "derived_from": "Badminton Player.v4i.coco (left-ankle, right-ankle)",
+      "raw_size_mb": 7.5,
+      "stored_in_git": false
+    },
+    {
+      "name": "world_model_tracks",
+      "format": "CSV trajectories on 2D BWF half-court (610 x 670 cm, 30 FPS)",
+      "used_for": [
+        "TinyMLPWorldModel v2 (world_model_mlp.pth, 25.5 KB, self-supervised next-velocity prediction)"
+      ],
+      "files_in_repo": [
+        "datasets/world_model_tracks/track_1225_full_2min.csv",
+        "datasets/world_model_tracks/combined_v2_track.csv",
+        "datasets/world_model_tracks/track_4_auto.csv"
+      ],
+      "stored_in_git": true
+    }
+  ]
+}

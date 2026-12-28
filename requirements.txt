@@ -1,0 +1,12 @@
+# Core Deep Learning (100% Train From Scratch — weights=None)
+torch>=2.1.0
+torchvision>=0.16.0
+
+# Computer Vision & Numerical Computing
+opencv-python>=4.8.0
+numpy>=1.24.0
+scipy>=1.11.0
+
+# Visualization, Heatmap & Desktop App
+matplotlib>=3.8.0
+Pillow>=10.0.0
