@@ -1,6 +1,7 @@
 {
   "project": "badminton-heatmap-analytics",
   "training_policy": "100% Train From Scratch (weights=None, no YOLO / MediaPipe / OpenPose)",
+  "google_drive_mirror": "https://drive.google.com/drive/folders/1TPd3guVYCrYlIZenDEz0GJeS67G3oM5j?usp=sharing",
   "datasets": [
     {
       "name": "Badminton Player.v4i.coco",

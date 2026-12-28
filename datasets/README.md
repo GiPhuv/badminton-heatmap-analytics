@@ -2,6 +2,9 @@
 
 Thư mục này lưu trữ **thông số chi tiết (Datasheet)** của toàn bộ các bộ dữ liệu được nhóm sử dụng để huấn luyện **100% từ đầu (`weights=None`)** cho hệ thống phân tích bản đồ nhiệt VĐV cầu lông, kèm dữ liệu quỹ đạo CSV dùng để huấn luyện trực tiếp **World Model**.
 
+> **Tải trọn bộ dữ liệu huấn luyện (Google Drive — bản đầy đủ nhóm đã sử dụng):**  
+> https://drive.google.com/drive/folders/1TPd3guVYCrYlIZenDEz0GJeS67G3oM5j?usp=sharing
+>
 > **Lưu ý về dung lượng GitHub:** Các bộ dữ liệu ảnh gốc có tổng dung lượng hơn **430 MB** (~8.500 ảnh `.jpg`), vượt chuẩn lưu trữ gọn của Git nên không đẩy trực tiếp ảnh thô lên repository. Toàn bộ metadata, phân chia tập `train/valid/test` và cấu trúc nhãn được ghi đầy đủ trong [dataset_summary.json](./dataset_summary.json), còn dữ liệu chuỗi tọa độ CSV gọn nhẹ (~118 KB) được đính kèm sẵn trong `world_model_tracks/`.
 
 ---

@@ -82,7 +82,7 @@ python evaluate.py
 
 ## 5. Dữ liệu huấn luyện & Kết quả chính
 
-Chi tiết toàn bộ các bộ dữ liệu (`Badminton Player.v4i.coco` 6.975 ảnh 17 keypoints, `badminton-player-foot.v1i.coco-segmentation` 1.597 ảnh, `feet_crops_v2` và quỹ đạo 30 FPS) được mô tả tại [datasets/README.md](./datasets/README.md).
+Chi tiết toàn bộ các bộ dữ liệu (`Badminton Player.v4i.coco` 6.975 ảnh 17 keypoints, `badminton-player-foot.v1i.coco-segmentation` 1.597 ảnh, `feet_crops_v2` và quỹ đạo 30 FPS) được mô tả tại [datasets/README.md](./datasets/README.md) — **tải trọn bộ dữ liệu qua [Google Drive](https://drive.google.com/drive/folders/1TPd3guVYCrYlIZenDEz0GJeS67G3oM5j?usp=sharing)**.
 
 - **Chống trôi bật nhảy (Airborne Gate — 5 pha nhảy 3D→2D, 30 FPS):** Giảm **59.4%** sai số trung bình so với chỉ dùng Kalman 2D (`76.32 → 31.02 cm`).
 - **Bù mất dấu che khuất (World Model v2 — 3.450 frame thực tế, 30 FPS):**
