@@ -1,6 +1,6 @@
 # Badminton Player Activity Heatmap Analytics
 
-Hệ thống phân tích bản đồ nhiệt hoạt động của vận động viên cầu lông trên mặt phẳng sân 2D chuẩn **BWF (`610 × 670 cm`)** từ video thi đấu, xây dựng **100% tự huấn luyện từ đầu (`weights=None`)** — không sử dụng các mô hình dựng sẵn như YOLO, MediaPipe, OpenPose hay Detectron2.
+Hệ thống phân tích bản đồ nhiệt hoạt động của vận động viên cầu lông trên mặt phẳng sân 2D chuẩn **BWF (`610 × 670 cm`)** từ video thi đấu, xây dựng **100% tự huấn luyện từ đầu (`weights=None`)** — không sử dụng các mô hình dựng sẵn như YOLO, MediaPipe, OpenPose hay Detectron2 .
 
 ---
 
